@@ -97,6 +97,8 @@
                 this.handleWheelZoom(event);
             }, {passive: false});
 
+            this.setupRightButtonPan();
+
             if (APP_SERVED_BY_OMERO) {
                 // enable export (script is available)
                 if (EXPORT_ENABLED) {
@@ -828,6 +830,61 @@
             $("#zoom_input").val(curr_zoom);
         },
 
+        // The right mouse button is reserved for panning <main>.
+        // A capture-phase listener on document swallows right-button mousedown before
+        // any other handler (selection, Raphael drags, modals) can see it, so those
+        // handlers never start a drag. The native context menu is only suppressed in <main>.
+        setupRightButtonPan: function() {
+            var self = this,
+                main = this.$main[0],
+                blocked = "#cropModal svg, #cropModal img, #roiModal svg, #roiModal img, .vp_img",
+                pan = null;
+
+            var stopPan = function() {
+                if (!pan) return;
+                pan = null;
+                main.style.cursor = "";
+            };
+
+            document.addEventListener("mousedown", function(event) {
+                if (event.button !== 2) return;
+                var inMain = main.contains(event.target);
+                if (!inMain && !event.target.closest(blocked)) return;
+                event.stopPropagation();
+                if (!inMain || self.modal_visible()) return;
+
+                // Ignore the scrollbars of <main>
+                var rect = main.getBoundingClientRect(),
+                    x = event.clientX - rect.left - main.clientLeft,
+                    y = event.clientY - rect.top - main.clientTop;
+                if (x < 0 || y < 0 || x >= main.clientWidth || y >= main.clientHeight) return;
+
+                event.preventDefault();
+                pan = {x: event.clientX, y: event.clientY,
+                       left: main.scrollLeft, top: main.scrollTop};
+                main.style.cursor = "grabbing";
+            }, true);
+
+            window.addEventListener("mousemove", function(event) {
+                if (!pan) return;
+                if (!(event.buttons & 2)) {
+                    // button released outside the window
+                    stopPan();
+                    return;
+                }
+                main.scrollLeft = pan.left - (event.clientX - pan.x);
+                main.scrollTop = pan.top - (event.clientY - pan.y);
+            });
+            window.addEventListener("mouseup", function(event) {
+                if (event.button === 2) stopPan();
+            });
+            window.addEventListener("blur", stopPan);
+
+            main.addEventListener("contextmenu", function(event) {
+                event.preventDefault();
+            });
+        },
+
         // Zoom per wheel pixel (exponential). Override in the browser console with
         // localStorage.setItem('figure.wheelZoomSensitivity', '0.0005')
         getWheelZoomSensitivity: function() {
@@ -848,7 +905,7 @@
             // Shift+wheel scrolls vertically (browsers would scroll horizontally)
             if (event.shiftKey && !event.altKey && !this.modal_visible()) {
                 var sd = event.deltaY || event.deltaX;
-                if (event.deltaMode === 1) sd *= 33;
+                if (event.deltaMode === 1) sd *= 20;
                 if (event.deltaMode === 2) sd *= 400;
                 event.preventDefault();
                 this.$main[0].scrollTop += sd;
