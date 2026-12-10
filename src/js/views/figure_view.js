@@ -92,6 +92,11 @@
                 self.model.set('curr_zoom', event.target.value);
             });
 
+            // Mouse wheel zoom. Must be non-passive so we can preventDefault()
+            this.$main[0].addEventListener("wheel", (event) => {
+                this.handleWheelZoom(event);
+            }, {passive: false});
+
             if (APP_SERVED_BY_OMERO) {
                 // enable export (script is available)
                 if (EXPORT_ENABLED) {
@@ -821,6 +826,50 @@
 
             // Show zoom level in UI
             $("#zoom_input").val(curr_zoom);
+        },
+
+        // Zoom with the mouse wheel, keeping the paper point under the cursor fixed.
+        // Shift+wheel (native scrolling) and Ctrl+wheel (browser page zoom) are left alone.
+        handleWheelZoom: function(event) {
+            if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+            if (event.buttons || this.modal_visible()) return;
+
+            // Ignore the scrollbars of <main>
+            var main = this.$main[0],
+                rect = main.getBoundingClientRect(),
+                x = event.clientX - rect.left - main.clientLeft,
+                y = event.clientY - rect.top - main.clientTop;
+            if (x < 0 || y < 0 || x >= main.clientWidth || y >= main.clientHeight) return;
+
+            event.preventDefault();
+
+            // Normalise line/page delta modes to pixels
+            var dy = event.deltaY;
+            if (event.deltaMode === 1) dy *= 33;
+            if (event.deltaMode === 2) dy *= 400;
+            if (!dy) return;
+
+            var old_zoom = Number(this.model.get('curr_zoom')),
+                new_zoom = Math.round(old_zoom * Math.exp(-dy * 0.002));
+            // always move at least 1% so small steps are not lost to rounding
+            if (new_zoom === old_zoom) new_zoom = old_zoom + (dy < 0 ? 1 : -1);
+            var slider = $("#zoom_slider");
+            new_zoom = Math.min(Number(slider.attr('max')), Math.max(Number(slider.attr('min')), new_zoom));
+            if (new_zoom === old_zoom) return;
+
+            // Canvas-wrapper coordinates (unzoomed) under the cursor
+            var wo = this.$canvas_wrapper.offset(),
+                px = (event.pageX - wo.left) / (old_zoom * 0.01),
+                py = (event.pageY - wo.top) / (old_zoom * 0.01);
+
+            this.model.set('curr_zoom', new_zoom);
+            slider.val(new_zoom);
+
+            // renderZoom() re-centres the viewport (animate with 0 speed is
+            // synchronous), so now shift scroll to put the point back under the cursor
+            wo = this.$canvas_wrapper.offset();
+            main.scrollLeft += (wo.left + px * new_zoom * 0.01) - event.pageX;
+            main.scrollTop += (wo.top + py * new_zoom * 0.01) - event.pageY;
         },
 
         // Centre the viewport on the middle of the paper
