@@ -845,7 +845,15 @@
                 event.preventDefault();
                 return;
             }
-            // Shift+wheel is native horizontal scrolling
+            // Shift+wheel scrolls vertically (browsers would scroll horizontally)
+            if (event.shiftKey && !event.altKey && !this.modal_visible()) {
+                var sd = event.deltaY || event.deltaX;
+                if (event.deltaMode === 1) sd *= 33;
+                if (event.deltaMode === 2) sd *= 400;
+                event.preventDefault();
+                this.$main[0].scrollTop += sd;
+                return;
+            }
             if (event.shiftKey || event.altKey || this.modal_visible()) return;
 
             // Ignore the scrollbars of <main>
