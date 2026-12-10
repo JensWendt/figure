@@ -828,11 +828,25 @@
             $("#zoom_input").val(curr_zoom);
         },
 
+        // Zoom per wheel pixel (exponential). Override in the browser console with
+        // localStorage.setItem('figure.wheelZoomSensitivity', '0.0005')
+        getWheelZoomSensitivity: function() {
+            var s = parseFloat(localStorage.getItem('figure.wheelZoomSensitivity'));
+            return s > 0 ? s : 0.001;
+        },
+
         // Zoom with the mouse wheel, keeping the paper point under the cursor fixed.
         // Shift+wheel (native scrolling) and Ctrl+wheel (browser page zoom) are left alone.
         handleWheelZoom: function(event) {
-            if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
-            if (event.buttons || this.modal_visible()) return;
+            // Ctrl/Cmd+wheel is browser page zoom: leave it alone
+            if (event.ctrlKey || event.metaKey) return;
+            // No wheel input at all while a mouse button is held
+            if (event.buttons) {
+                event.preventDefault();
+                return;
+            }
+            // Shift+wheel is native horizontal scrolling
+            if (event.shiftKey || event.altKey || this.modal_visible()) return;
 
             // Ignore the scrollbars of <main>
             var main = this.$main[0],
@@ -850,7 +864,7 @@
             if (!dy) return;
 
             var old_zoom = Number(this.model.get('curr_zoom')),
-                new_zoom = Math.round(old_zoom * Math.exp(-dy * 0.002));
+                new_zoom = Math.round(old_zoom * Math.exp(-dy * this.getWheelZoomSensitivity()));
             // always move at least 1% so small steps are not lost to rounding
             if (new_zoom === old_zoom) new_zoom = old_zoom + (dy < 0 ? 1 : -1);
             var slider = $("#zoom_slider");
