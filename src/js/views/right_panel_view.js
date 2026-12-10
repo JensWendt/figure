@@ -952,22 +952,12 @@
                 .attr({"max": 1000})
                 .on("input", (event) => {
                     let val = Math.round(parseFloat(event.target.value));
-                    this.update_img_css(val, 0, 0);
-                    $('#vp_zoom_value').val(val);
+                    this.finish_wheel_zoom(false);
+                    this.preview_zoom(val);
                 })
                 .on("change", (event) => {
                     let val = Math.round(parseFloat(event.target.value));
-                    this.zoom_avg = val;
-                    var to_save = {'zoom': val};
-                    if (val === 100) {
-                        to_save.dx = 0;
-                        to_save.dy = 0;
-                    }
-                    this.models.forEach(function(m){
-                        m.save(to_save);
-                    });
-                    // we don't listenTo zoom change...
-                    this.rerender_image_change();
+                    this.commit_zoom(val);
                 });
 
             this.$vp_zoom_value = $("#vp_zoom_value");
@@ -984,6 +974,8 @@
             this.zmView = new ZoomView({models: this.models,
                                         figureModel: this.figureModel}); // auto-renders on init
             $("#reset-zoom-view").append(this.zmView.el);
+            this.finishWheelZoomBeforeAction = () => this.finish_wheel_zoom(false);
+            this.zmView.el.addEventListener("click", this.finishWheelZoomBeforeAction, true);
 
             // Listen for events on zoom input field
             $("#vp_zoom_value").on("keyup", function(event){
@@ -1000,6 +992,7 @@
         },
 
         mousedown: function(event) {
+            this.finish_wheel_zoom(false);
             this.dragging = true;
             this.dragstart_x = event.clientX;
             this.dragstart_y = event.clientY;
@@ -1056,21 +1049,23 @@
             if (value < minVal) value = minVal;
             if (value > maxVal) value = maxVal;
 
-            // update the slider position
-            zmslider.value = value;
-
-            // update the preview image
-            this.update_img_css(value, 0, 0);
+            this.finish_wheel_zoom(false);
+            this.preview_zoom(value);
 
             // update the figure image
             this.commit_zoom(value);
         },
 
+        preview_zoom: function(value) {
+            $("#vp_zoom_slider").val(value);
+            this.update_img_css(value, 0, 0);
+        },
+
         // Save zoom to the panels and re-render
-        commit_zoom: function(value) {
+        commit_zoom: function(value, rerender = true) {
             this.zoom_avg = value;
             var to_save = {'zoom': value};
-            if (value == 100) {
+            if (value === 100) {
                 to_save.dx = 0;
                 to_save.dy = 0;
             }
@@ -1078,7 +1073,14 @@
                 m.save(to_save);
             });
 
-            this.rerender_image_change();
+            if (rerender) this.rerender_image_change();
+        },
+
+        finish_wheel_zoom: function(rerender) {
+            if (this.wheel_zoom_timer === undefined) return;
+            clearTimeout(this.wheel_zoom_timer);
+            this.wheel_zoom_timer = undefined;
+            this.commit_zoom(this.wheel_zoom_value, rerender);
         },
 
         // Ctrl/Cmd+wheel zooms the preview about the frame centre, like the slider
@@ -1107,14 +1109,15 @@
 
             const zmslider = document.getElementById("vp_zoom_slider");
             zoom = Math.min(parseFloat(zmslider.max), Math.max(parseFloat(zmslider.min), zoom));
-            if (zoom === old_zoom) return;
-
-            zmslider.value = zoom;
-            this.zoom_avg = zoom;
-            this.update_img_css(zoom, 0, 0);   // also updates #vp_zoom_value
-
+            if (zoom !== old_zoom) {
+                this.zoom_avg = zoom;
+                this.preview_zoom(zoom);
+                this.wheel_zoom_value = zoom;
+            } else if (this.wheel_zoom_timer === undefined) {
+                return;
+            }
             clearTimeout(this.wheel_zoom_timer);
-            this.wheel_zoom_timer = setTimeout(() => this.commit_zoom(zoom), 250);
+            this.wheel_zoom_timer = setTimeout(() => this.finish_wheel_zoom(true), 500);
         },
 
         // if the panel is rotated by css, drag events need to be corrected
@@ -1136,13 +1139,14 @@
 
         // called by the parent View before .remove()
         clear: function() {
+            this.finish_wheel_zoom(false);
             // clean up zoom slider etc
             $("#vp_zoom_slider").off();
             $("#vp_zoom_value").off();
-            clearTimeout(this.wheel_zoom_timer);
             this.$vp_zoom_value.val();
 
             if (this.zmView) {
+                this.zmView.el.removeEventListener("click", this.finishWheelZoomBeforeAction, true);
                 this.zmView.remove();
                 delete this.zmView;
             }
@@ -1260,6 +1264,8 @@
         },
 
         render: function() {
+
+            this.finish_wheel_zoom(false);
 
             // render child view
             this.zmView.render();
