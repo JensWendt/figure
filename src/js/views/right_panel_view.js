@@ -946,6 +946,9 @@
                 self.listenTo(m,
                     'change:channels change:theZ change:theT',
                     self.rerender_image_change);
+                self.listenTo(m,
+                    'change:zoom change:dx change:dy',
+                    self.viewportChanged);
             });
 
             $("#vp_zoom_slider")
@@ -963,10 +966,7 @@
                         to_save.dx = 0;
                         to_save.dy = 0;
                     }
-                    this.models.forEach(function(m){
-                        m.save(to_save);
-                    });
-                    // we don't listenTo zoom change...
+                    this.saveViewport(to_save);
                     this.rerender_image_change();
                 });
 
@@ -1061,11 +1061,17 @@
                 to_save.dx = 0;
                 to_save.dy = 0;
             }
-            this.models.forEach(function(m){
-                m.save(to_save);
-            });
+            this.saveViewport(to_save);
 
             this.rerender_image_change();
+        },
+
+        viewportChanged: function(model, value, options) {
+            if (options.previewView !== this) this.render();
+        },
+
+        saveViewport: function(attributes) {
+            this.models.forEach(m => m.save(attributes, {previewView: this}));
         },
 
         // if the panel is rotated by css, drag events need to be corrected
@@ -1087,6 +1093,7 @@
 
         // called by the parent View before .remove()
         clear: function() {
+            this.render.cancel();
             // clean up zoom slider etc
             $("#vp_zoom_slider").off();
             $("#vp_zoom_value").off();
@@ -1150,10 +1157,7 @@
                 if (save) {
                     if (typeof dx === "undefined") dx = 0;  // rare crazy-dragging case!
                     if (typeof dy === "undefined") dy = 0;
-                    this.models.forEach(function(m){
-                        m.save({'dx': scaled_dx,
-                                'dy': scaled_dy});
-                    });
+                    this.saveViewport({'dx': scaled_dx, 'dy': scaled_dy});
                 }
             }
 
@@ -1176,7 +1180,8 @@
                 // src is async, so we set an id instead. When src returns we
                 // use the ID to find the element and set the src.
                 m.get_img_src().then(src => {
-                    document.getElementById(img_id).src = src;
+                    const img = document.getElementById(img_id);
+                    if (img) img.src = src;
                 });
                 var img_css = m.get_vp_img_css(m.get('zoom'), frame_w, frame_h);
                 // placeholder transparent gif
