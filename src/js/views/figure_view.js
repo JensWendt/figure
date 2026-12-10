@@ -837,7 +837,7 @@
         setupRightButtonPan: function() {
             var self = this,
                 main = this.$main[0],
-                blocked = "#cropModal svg, #cropModal img, #roiModal svg, #roiModal img, .vp_img",
+                blocked = "#cropModal svg, #cropModal img, #roiModal svg, #roiModal img",
                 pan = null;
 
             var stopPan = function() {
@@ -865,6 +865,16 @@
                 main.style.cursor = "grabbing";
             }, true);
 
+            // Right-button mouseup must not reach handlers either (e.g. the viewport
+            // image handler would apply a stale drag offset on any mouseup)
+            document.addEventListener("mouseup", function(event) {
+                if (event.button !== 2) return;
+                if (main.contains(event.target) || event.target.closest(blocked)) {
+                    event.stopPropagation();
+                }
+                stopPan();
+            }, true);
+
             window.addEventListener("mousemove", function(event) {
                 if (!pan) return;
                 if (!(event.buttons & 2)) {
@@ -874,9 +884,6 @@
                 }
                 main.scrollLeft = pan.left - (event.clientX - pan.x);
                 main.scrollTop = pan.top - (event.clientY - pan.y);
-            });
-            window.addEventListener("mouseup", function(event) {
-                if (event.button === 2) stopPan();
             });
             window.addEventListener("blur", stopPan);
 
@@ -892,26 +899,15 @@
             return s > 0 ? s : 0.001;
         },
 
-        // Zoom with the mouse wheel, keeping the paper point under the cursor fixed.
-        // Shift+wheel (native scrolling) and Ctrl+wheel (browser page zoom) are left alone.
+        // Ctrl/Cmd+wheel zooms the canvas, keeping the paper point under the cursor fixed
+        // (replacing browser page zoom over <main>). Plain and Shift+wheel scroll natively.
         handleWheelZoom: function(event) {
-            // Ctrl/Cmd+wheel is browser page zoom: leave it alone
-            if (event.ctrlKey || event.metaKey) return;
             // No wheel input at all while a mouse button is held
             if (event.buttons) {
                 event.preventDefault();
                 return;
             }
-            // Shift+wheel scrolls vertically (browsers would scroll horizontally)
-            if (event.shiftKey && !event.altKey && !this.modal_visible()) {
-                var sd = event.deltaY || event.deltaX;
-                if (event.deltaMode === 1) sd *= 20;
-                if (event.deltaMode === 2) sd *= 400;
-                event.preventDefault();
-                this.$main[0].scrollTop += sd;
-                return;
-            }
-            if (event.shiftKey || event.altKey || this.modal_visible()) return;
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || this.modal_visible()) return;
 
             // Ignore the scrollbars of <main>
             var main = this.$main[0],
